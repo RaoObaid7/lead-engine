@@ -34,6 +34,27 @@ flowchart TD
     K -- no answer after 2 days --> M[Automatic follow-up, max 2]
 ```
 
+## Screenshots
+
+**Lead Capture workflow:** form and email leads, AI scoring, CRM sync and the approval step
+![Lead Capture workflow in n8n](screenshots/lead-capture.png)
+
+**Leads sheet:** every lead with its AI score, category and summary
+![Leads sheet in Google Sheets](screenshots/leads-sheet.png)
+
+**HubSpot deals:** contacts and deals created automatically, hot leads in their own stage
+![HubSpot deals board](screenshots/hubspot-deals.png)
+
+**Approval email:** the AI draft arrives with Approve / Decline buttons before anything is sent
+![Approval email](screenshots/confirmation-email.png)
+
+**Follow-ups workflow:** checks for replies daily and sends up to two follow-ups
+![Follow-ups workflow in n8n](screenshots/follow-ups.png)
+
+**Error alerts and daily report**
+![Error Alerts workflow](screenshots/error-alerts.png)
+![Daily Report workflow](screenshots/daily-report.png)
+
 ## Workflows
 
 | File | Trigger | Purpose |
