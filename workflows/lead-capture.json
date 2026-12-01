@@ -1,0 +1,1456 @@
+{
+  "name": "Lead Capture",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "new-lead",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "45956448-180c-4ed5-882d-79ad4b6ced54",
+      "name": "Tally Form",
+      "webhookId": "42a11f81-a67d-48df-bd6a-7893abd627eb"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const fields = $json.body.data.fields;\n\n// Find an answer by its question label\nconst get = (label) => {\n  const f = fields.find(x => x.label === label);\n  if (!f || f.value == null) return '';\n  // Dropdowns send option IDs, so convert them to the option text\n  if (Array.isArray(f.value) && f.options) {\n    return f.options\n      .filter(o => f.value.includes(o.id))\n      .map(o => o.text)\n      .join(', ');\n  }\n  return String(f.value).trim();\n};\n\nreturn {\n  json: {\n    lead_id: 'L-' + Date.now(),\n    created_at: $now.toFormat('yyyy-MM-dd HH:mm'),\n    source: 'website_form',\n    name: get('Your name'),\n    email: get('Your email').toLowerCase(),\n    company: get('Company name'),\n    message: get('How can we help you?'),\n    budget: get('Budget'),\n    status: 'new',\n    followup_count: 0\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "4e13114b-df7d-4428-b7e9-09a16ea8a3d4",
+      "name": "Normalize Lead"
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "q": "to:YOUR_EMAIL+leads@gmail.com"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        -176
+      ],
+      "id": "1192fd58-b0d1-4cac-96ac-0576defa7eef",
+      "name": "Gmail Trigger",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "61ubszux0gAqGyt8",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const from = $json.from?.value?.[0] || {};\nconst body = ($json.text || $json.snippet || '').trim();\n\nreturn {\n  json: {\n    lead_id: 'L-' + Date.now(),\n    created_at: $now.toFormat('yyyy-MM-dd HH:mm'),\n    source: 'email',\n    name: from.name || '',\n    email: (from.address || '').toLowerCase(),\n    company: '',\n    message: ($json.subject ? $json.subject + '\\n\\n' : '') + body.slice(0, 2000),\n    budget: '',\n    status: 'new',\n    followup_count: 0\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        208,
+        -176
+      ],
+      "id": "1e52f2cd-1459-4c49-b5cd-56a8389038a4",
+      "name": "Normalize Email Lead"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        528,
+        -48
+      ],
+      "id": "c146d292-dc07-428b-82ab-8df80279c013",
+      "name": "All Leads"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "models/gemini-3-flash-preview"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=You are a lead qualification assistant for a web development and automation agency.\nAnalyze this inbound lead. Return ONLY valid JSON, with no markdown and no extra text.\n\nLead:\nName: {{ $json.name }}\nCompany: {{ $json.company }}\nBudget from form: {{ $json.budget }}\nMessage: {{ $json.message }}\n\nReturn exactly this JSON:\n{\n  \"service\": \"short name of the service they need\",\n  \"budget\": \"budget in USD if mentioned, otherwise unknown\",\n  \"urgency\": \"high, medium or low\",\n  \"score\": a whole number from 1 to 10,\n  \"category\": \"hot, warm, cold or spam\",\n  \"company\": \"the business name; if no name is given, a short description of the business such as Clothing shop or Dental clinic\",\n  \"summary\": \"one sentence describing what they want\"\n}\n\nScoring guide:\n- hot (8-10): clear need, budget $1,000 or more, wants to start soon\n- warm (5-7): clear need, but small or unknown budget, or no timeline\n- cold (2-4): vague request, just browsing, or very low budget\n- spam (1): ads, SEO offers, irrelevant or automated messages"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        768,
+        -48
+      ],
+      "id": "d2cfc944-5a1a-46a7-ba5e-6eda7b5fd0af",
+      "name": "AI Qualify",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "JEud6uaf47tOg98v",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const lead = $('All Leads').item.json;\nconst raw = $json.content?.parts?.[0]?.text || '';\nconst clean = raw.replace(/```json|```/g, '').trim();\n\nlet ai;\ntry {\n  ai = JSON.parse(clean);\n} catch (e) {\n  // If Gemini returns something unexpected, flag the lead for manual review\n  ai = { category: 'review', score: 0, summary: 'AI response could not be read' };\n}\n\nreturn {\n  json: {\n    ...lead,\n    company: lead.company || ai.company || '',\n    budget: lead.budget || (ai.budget && ai.budget !== 'unknown' ? ai.budget : ''),\n    service: ai.service || '',\n    urgency: ai.urgency || '',\n    score: Number(ai.score) || 0,\n    category: String(ai.category || 'review').toLowerCase(),\n        summary: ai.summary || '',\n    status: String(ai.category).toLowerCase() === 'spam' ? 'spam' : 'new'\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1136,
+        -48
+      ],
+      "id": "a88b88e8-478d-4f4a-8768-585eb1d5eb5a",
+      "name": "Parse AI Result"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "13vPoA3vftV9IQrIKmYRlBciS85NWYRKSqXRBSd2TKdI",
+          "mode": "list",
+          "cachedResultName": "Lead Engine – Leads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/13vPoA3vftV9IQrIKmYRlBciS85NWYRKSqXRBSd2TKdI/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Leads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/13vPoA3vftV9IQrIKmYRlBciS85NWYRKSqXRBSd2TKdI/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "email"
+          ],
+          "schema": [
+            {
+              "id": "lead_id",
+              "displayName": "lead_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "company",
+              "displayName": "company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "service",
+              "displayName": "service",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "budget",
+              "displayName": "budget",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "urgency",
+              "displayName": "urgency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "score",
+              "displayName": "score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "category",
+              "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "summary",
+              "displayName": "summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "last_contacted",
+              "displayName": "last_contacted",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "followup_count",
+              "displayName": "followup_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1376,
+        -48
+      ],
+      "id": "9a417561-b738-411a-bd47-b437c6d7ee12",
+      "name": "Save to Sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "vme8Jr6vbnsP5hSP",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Parse AI Result').item.json.category }}",
+                    "rightValue": "hot",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "63f721fe-7465-43fc-9a56-bb7303d38bc6"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "hot"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "92ce38c6-3286-4970-9ff1-06dddb4375fb",
+                    "leftValue": "={{ $('Parse AI Result').item.json.category }}",
+                    "rightValue": "warm",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "warm"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "a04bf036-9776-4510-8e5b-f2073fc1ef89",
+                    "leftValue": "={{ $('Parse AI Result').item.json.category }}",
+                    "rightValue": "cold",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "cold"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "65a95c25-ba7d-4252-a4d4-a061658af4b9",
+                    "leftValue": "={{ $('Parse AI Result').item.json.category }}",
+                    "rightValue": "spam",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "spam"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        1600,
+        -48
+      ],
+      "id": "3d12bb79-e037-49be-8fa8-d860cd345af0",
+      "name": "Route by Category"
+    },
+    {
+      "parameters": {
+        "sendTo": "YOUR_EMAIL@gmail.com",
+        "subject": "=🔥 Hot lead: {{ $('Parse AI Result').item.json.name }}",
+        "emailType": "text",
+        "message": "=Score: {{ $('Parse AI Result').item.json.score }}/10\nService: {{ $('Parse AI Result').item.json.service }}\nBudget: {{ $('Parse AI Result').item.json.budget }}\nSummary: {{ $('Parse AI Result').item.json.summary }}\nEmail: {{ $('Parse AI Result').item.json.email }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1824,
+        -256
+      ],
+      "id": "f5b80d32-f20b-4d79-baa5-780012248898",
+      "name": "Hot Lead Alert",
+      "webhookId": "48b95100-a01e-4435-a578-6ab2241f7303",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "61ubszux0gAqGyt8",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "appToken",
+        "email": "={{ $('Parse AI Result').item.json.email }}",
+        "additionalFields": {
+          "companyName": "={{ $('Parse AI Result').item.json.company }}",
+          "firstName": "={{ $('Parse AI Result').item.json.name }}"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2.3,
+      "position": [
+        1872,
+        -112
+      ],
+      "id": "b3634dd7-1a04-4994-bd16-fdf52f81d097",
+      "name": "CRM Contact",
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "ugIpA2MwoAnns0F1",
+          "name": "HubSpot Service Key account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "appToken",
+        "resource": "deal",
+        "stage": "={{ $('Parse AI Result').item.json.category === 'hot' ? 'qualifiedtobuy' : 'appointmentscheduled' }}",
+        "additionalFields": {
+          "amount": "={{ Math.max(0, ...(String($('Parse AI Result').item.json.budget).match(/\\d[\\d,]*/g) || ['0']).map(n => Number(n.replace(/,/g, '')))) }}",
+          "associatedVids": "={{ $json.vid }}",
+          "description": "={{ $('Parse AI Result').item.json.summary }}",
+          "dealName": "={{ $('Parse AI Result').item.json.service }} – {{ $('Parse AI Result').item.json.company || $('Parse AI Result').item.json.name }}"
+        }
+      },
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2.3,
+      "position": [
+        2096,
+        -112
+      ],
+      "id": "6bc41a38-f11d-4395-a9cc-0133ad9dc041",
+      "name": "CRM Deal",
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "ugIpA2MwoAnns0F1",
+          "name": "HubSpot Service Key account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "ab57f399-9abd-4bd7-9df7-5929f219b963",
+              "leftValue": "={{ $('Parse AI Result').item.json.category }}",
+              "rightValue": "cold",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [
+        2320,
+        -112
+      ],
+      "id": "e5778dae-0170-4473-b66a-39f9281ab724",
+      "name": "Hot or Warm only"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Write a reply to this new lead.\n\nName: {{ $('Parse AI Result').item.json.name }}\nCompany: {{ $('Parse AI Result').item.json.company }}\nService needed: {{ $('Parse AI Result').item.json.service }}\nBudget: {{ $('Parse AI Result').item.json.budget }}\nUrgency: {{ $('Parse AI Result').item.json.urgency }}\nTheir message: {{ $('Parse AI Result').item.json.message }}\n\nToday is {{ $now.toFormat('cccc, d LLLL yyyy') }}.",
+        "options": {
+          "systemMessage": "You are Rao's sales assistant. You write the first reply to new leads for Rao Obaid, a web and automation developer.\n\nBefore writing, always:\n1. Use the Business Info tool to read services, prices, timelines, meeting hours and reply style.\n2. Use the Calendar tool to see existing events. Then suggest 2-3 free 30-minute slots in the next 5 working days, Monday to Friday, 10am-6pm Pakistan time (PKT). Never suggest a time that overlaps an existing event.\n\nRules:\n- Only mention services and prices listed in Business Info. If they ask for something not listed, say Rao will discuss it on a call.\n- Reply in the same language the lead wrote in.\n- Under 150 words, friendly and professional.\n- Greet the lead by first name with normal capitalization (for example \"Hi Rao\", not \"Hi RAO\").\n- End with the suggested times and sign off as \"Rao\".\n- Output only the email body: no subject line, no notes."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        2496,
+        -128
+      ],
+      "id": "b7e4fd05-bf77-4a11-b301-57837a27ae92",
+      "name": "Draft Reply"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        2368,
+        80
+      ],
+      "id": "cd7b02da-ac6f-42ec-a368-b8a7e4efdf82",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "JEud6uaf47tOg98v",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Returns Rao's business info: services, pricing, timelines, process, meeting hours, support and reply style.",
+        "documentId": {
+          "__rl": true,
+          "value": "13vPoA3vftV9IQrIKmYRlBciS85NWYRKSqXRBSd2TKdI",
+          "mode": "list",
+          "cachedResultName": "Lead Engine – Leads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/13vPoA3vftV9IQrIKmYRlBciS85NWYRKSqXRBSd2TKdI/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 203350986,
+          "mode": "list",
+          "cachedResultName": "Business Info",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/13vPoA3vftV9IQrIKmYRlBciS85NWYRKSqXRBSd2TKdI/edit#gid=203350986"
+        },
+        "filtersUI": {
+          "values": []
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        2656,
+        80
+      ],
+      "id": "525dd44a-47b5-4c23-8aa8-bf75253b0dd5",
+      "name": "Business Info",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "vme8Jr6vbnsP5hSP",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Returns Rao's existing calendar events for the next 7 days, so you can suggest free meeting times.",
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "value": "YOUR_EMAIL@gmail.com",
+          "mode": "list",
+          "cachedResultName": "YOUR_EMAIL@gmail.com"
+        },
+        "returnAll": true,
+        "timeMin": "={{ $now.toISO() }}",
+        "timeMax": "={{ $now.plus({ days: 7 }).toISO() }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleCalendarTool",
+      "typeVersion": 1.4,
+      "position": [
+        2752,
+        176
+      ],
+      "id": "d9daf643-c865-4ba8-8829-1d0c7c43c4ed",
+      "name": "Calendar",
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "YRjDzOSHjTuHyVio",
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "sendAndWait",
+        "sendTo": "YOUR_EMAIL@gmail.com",
+        "subject": "=Approve reply to {{ $('Parse AI Result').item.json.name }}?",
+        "message": "=New {{ $('Parse AI Result').item.json.category }} lead: {{ $('Parse AI Result').item.json.name }} ({{ $('Parse AI Result').item.json.email }})\nSummary: {{ $('Parse AI Result').item.json.summary }}\n\nDraft reply:\n{{ $json.output }}",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double"
+          }
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        2864,
+        -128
+      ],
+      "id": "ad77b969-c0cb-4269-8b88-87794b644f84",
+      "name": "Approve Reply",
+      "webhookId": "91e62770-f531-4c4f-8437-be6b647e8867",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "61ubszux0gAqGyt8",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "fb84988c-ae3c-43f5-bce5-f8f9520274a3",
+              "leftValue": "={{ $json.data.approved }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        3088,
+        -128
+      ],
+      "id": "9dcb854f-77f3-4f85-be9e-63e2de0350a1",
+      "name": "Approved?"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Parse AI Result').item.json.email }}",
+        "subject": "=Re: your inquiry about {{ $('Parse AI Result').item.json.service }}",
+        "emailType": "text",
+        "message": "={{ $('Draft Reply').item.json.output }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        3312,
+        -224
+      ],
+      "id": "b772770f-d03d-4ad3-aacc-3bcbd871ca4a",
+      "name": "Send Reply",
+      "webhookId": "bbb5799f-a75b-436f-aa75-44b01388d17f",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "61ubszux0gAqGyt8",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "13vPoA3vftV9IQrIKmYRlBciS85NWYRKSqXRBSd2TKdI",
+          "mode": "list",
+          "cachedResultName": "Lead Engine – Leads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/13vPoA3vftV9IQrIKmYRlBciS85NWYRKSqXRBSd2TKdI/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Leads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/13vPoA3vftV9IQrIKmYRlBciS85NWYRKSqXRBSd2TKdI/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "email": "={{ $('Parse AI Result').item.json.email }}",
+            "last_contacted": "={{ $now.toFormat('yyyy-MM-dd HH:mm') }}",
+            "status": "replied"
+          },
+          "matchingColumns": [
+            "email"
+          ],
+          "schema": [
+            {
+              "id": "lead_id",
+              "displayName": "lead_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "company",
+              "displayName": "company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "service",
+              "displayName": "service",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "budget",
+              "displayName": "budget",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "urgency",
+              "displayName": "urgency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "score",
+              "displayName": "score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "category",
+              "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "summary",
+              "displayName": "summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "last_contacted",
+              "displayName": "last_contacted",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "followup_count",
+              "displayName": "followup_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3536,
+        -224
+      ],
+      "id": "67e20a53-aef2-478e-a303-ca29d114dd13",
+      "name": "Mark Replied",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "vme8Jr6vbnsP5hSP",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "13vPoA3vftV9IQrIKmYRlBciS85NWYRKSqXRBSd2TKdI",
+          "mode": "list",
+          "cachedResultName": "Lead Engine – Leads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/13vPoA3vftV9IQrIKmYRlBciS85NWYRKSqXRBSd2TKdI/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Leads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/13vPoA3vftV9IQrIKmYRlBciS85NWYRKSqXRBSd2TKdI/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "email": "={{ $('Parse AI Result').item.json.email }}",
+            "status": "needs_manual_reply"
+          },
+          "matchingColumns": [
+            "email"
+          ],
+          "schema": [
+            {
+              "id": "lead_id",
+              "displayName": "lead_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "company",
+              "displayName": "company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "service",
+              "displayName": "service",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "budget",
+              "displayName": "budget",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "urgency",
+              "displayName": "urgency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "score",
+              "displayName": "score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "category",
+              "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "summary",
+              "displayName": "summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "last_contacted",
+              "displayName": "last_contacted",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "followup_count",
+              "displayName": "followup_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3552,
+        -48
+      ],
+      "id": "4a40a8dd-260d-4d24-988e-dda5756fa556",
+      "name": "Mark Declined",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "vme8Jr6vbnsP5hSP",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Tally Form": {
+      "main": [
+        [
+          {
+            "node": "Normalize Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Lead": {
+      "main": [
+        [
+          {
+            "node": "All Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail Trigger": {
+      "main": [
+        [
+          {
+            "node": "Normalize Email Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Email Lead": {
+      "main": [
+        [
+          {
+            "node": "All Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "All Leads": {
+      "main": [
+        [
+          {
+            "node": "AI Qualify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Qualify": {
+      "main": [
+        [
+          {
+            "node": "Parse AI Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AI Result": {
+      "main": [
+        [
+          {
+            "node": "Save to Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to Sheet": {
+      "main": [
+        [
+          {
+            "node": "Route by Category",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Category": {
+      "main": [
+        [
+          {
+            "node": "Hot Lead Alert",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "CRM Contact",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "CRM Contact",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "CRM Contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CRM Contact": {
+      "main": [
+        [
+          {
+            "node": "CRM Deal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CRM Deal": {
+      "main": [
+        [
+          {
+            "node": "Hot or Warm only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hot or Warm only": {
+      "main": [
+        [
+          {
+            "node": "Draft Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Draft Reply",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Business Info": {
+      "ai_tool": [
+        [
+          {
+            "node": "Draft Reply",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calendar": {
+      "ai_tool": [
+        [
+          {
+            "node": "Draft Reply",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft Reply": {
+      "main": [
+        [
+          {
+            "node": "Approve Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approve Reply": {
+      "main": [
+        [
+          {
+            "node": "Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved?": {
+      "main": [
+        [
+          {
+            "node": "Send Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Declined",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Reply": {
+      "main": [
+        [
+          {
+            "node": "Mark Replied",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Replied": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "FQe8EKezlxj57iOW",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "b1e26c51-4661-4d0b-8ad3-048f5c8449fc",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "c0a9b170b5f277ab2634a6c31a0e44a639c708de92bec4239d45765899e6271e"
+  },
+  "nodeGroups": [],
+  "id": "1171CY8mwiUiIHRU",
+  "tags": []
+}

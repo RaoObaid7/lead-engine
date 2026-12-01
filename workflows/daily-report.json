@@ -1,0 +1,149 @@
+{
+  "name": "Daily Report",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 19
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "3269f62b-5a5b-49da-8e10-251dac53e2ab",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "13vPoA3vftV9IQrIKmYRlBciS85NWYRKSqXRBSd2TKdI",
+          "mode": "list",
+          "cachedResultName": "Lead Engine – Leads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/13vPoA3vftV9IQrIKmYRlBciS85NWYRKSqXRBSd2TKdI/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Leads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/13vPoA3vftV9IQrIKmYRlBciS85NWYRKSqXRBSd2TKdI/edit#gid=0"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        224,
+        0
+      ],
+      "id": "5429faaf-260d-45fc-8b80-d1272706a283",
+      "name": "Read Leads",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "vme8Jr6vbnsP5hSP",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const today = $now.toFormat('yyyy-MM-dd');\nconst rows = $input.all().map(i => i.json);\n\nconst newToday = rows.filter(r => String(r.created_at).startsWith(today));\nconst count = c => newToday.filter(r => r.category === c).length;\nconst contactedToday = rows.filter(r => String(r.last_contacted).startsWith(today));\nconst needsYou = rows.filter(r => r.status === 'needs_manual_reply');\n\nconst list = newToday.length\n  ? newToday.map(r => `- ${r.name} (${r.company || 'no company'}): ${r.category}, score ${r.score}, ${r.service}`).join('\\n')\n  : '- No new leads today';\n\nconst text = [\n  `Daily lead report – ${$now.toFormat('cccc, d LLLL')}`,\n  '',\n  `New leads today: ${newToday.length} (hot ${count('hot')}, warm ${count('warm')}, cold ${count('cold')}, spam ${count('spam')})`,\n  `Leads emailed today (replies + follow-ups): ${contactedToday.length}`,\n  `Waiting for your manual reply: ${needsYou.length}`,\n  '',\n  'New leads:',\n  list\n].join('\\n');\n\nreturn [{ json: { subject: `📊 Lead report: ${newToday.length} new today`, text } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "15825c52-f02a-4f7c-8ee8-d81dd01b18ce",
+      "name": "Build Report"
+    },
+    {
+      "parameters": {
+        "sendTo": "YOUR_EMAIL@gmail.com",
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        672,
+        0
+      ],
+      "id": "0613fb19-2365-49b8-bfe0-686a708155e7",
+      "name": "Send Report",
+      "webhookId": "ff8792df-4d16-43cc-afa7-89706ec337ea",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "61ubszux0gAqGyt8",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Read Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Leads": {
+      "main": [
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Report": {
+      "main": [
+        [
+          {
+            "node": "Send Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "FQe8EKezlxj57iOW",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "f3e7e529-5c6c-43fc-94b9-d11db120f51d",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "c0a9b170b5f277ab2634a6c31a0e44a639c708de92bec4239d45765899e6271e"
+  },
+  "nodeGroups": [],
+  "id": "z1dyUS6Zw2hZAjNb",
+  "tags": []
+}
