@@ -2,7 +2,13 @@
 
 Lead Engine turns every inbound inquiry into a scored CRM record and a personal reply within minutes. A human approves every first reply, and the whole system runs on free tools.
 
-**Demo video:** [2-minute walkthrough](VIDEO_LINK_HERE)
+## Demo
+
+
+
+https://github.com/user-attachments/assets/6875d0e2-f984-4e57-8a05-709f71e14629
+
+
 
 ## What it does
 
